@@ -137,8 +137,12 @@ export function buildLineFlexMessage(payload) {
 }
 
 export async function sendLinePush(payload, config) {
-  const token = config?.channelAccessToken;
-  const targetId = config?.targetId;
+  const token = (config?.channelAccessToken ?? '')
+    .replace(/[\r\n\s"']/g, '')
+    .trim();
+  const targetId = (config?.targetId ?? '')
+    .replace(/[\r\n\s"']/g, '')
+    .trim();
 
   if (!token || !targetId) {
     return {
@@ -150,26 +154,39 @@ export async function sendLinePush(payload, config) {
 
   const flexMessage = buildLineFlexMessage(payload);
 
-  const response = await fetch('https://api.line.me/v2/bot/message/push', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({
-      to: targetId,
-      messages: [flexMessage],
-    }),
-  });
+  try {
+    const response = await fetch('https://api.line.me/v2/bot/message/push', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        to: targetId,
+        messages: [flexMessage],
+      }),
+    });
 
-  if (!response.ok) {
-    const detail = await response.text();
+    if (!response.ok) {
+      const detail = await response.text();
+      return {
+        ok: false,
+        status: response.status,
+        error: `LINE API ตอบกลับสถานะ ${response.status}: ${detail}`,
+      };
+    }
+
+    return { ok: true, status: 200 };
+  } catch (err) {
+    // ห้ามส่งข้อความ error ดิบที่อาจมี Authorization header กลับไปยัง Frontend
+    const safeMsg =
+      err instanceof Error && !err.message.includes('Bearer')
+        ? err.message
+        : 'ไม่สามารถส่งคำขอไปยัง LINE API ได้ (กรุณาตรวจสอบรูปแบบ Token)';
     return {
       ok: false,
-      status: response.status,
-      error: `LINE API ตอบกลับสถานะ ${response.status}: ${detail}`,
+      status: 500,
+      error: safeMsg,
     };
   }
-
-  return { ok: true, status: 200 };
 }

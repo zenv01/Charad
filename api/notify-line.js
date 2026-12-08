@@ -17,9 +17,13 @@ export default async function handler(req, res) {
     });
     res.status(result.status).json(result);
   } catch (err) {
+    const safeMsg =
+      err instanceof Error && !err.message.includes('Bearer')
+        ? err.message
+        : 'Internal Server Error';
     res.status(500).json({
       ok: false,
-      error: err instanceof Error ? err.message : 'Internal Server Error',
+      error: safeMsg,
     });
   }
 }
