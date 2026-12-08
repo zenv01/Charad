@@ -166,20 +166,4 @@ export function calculateTrafficAndEta(buildingId: string): {
   return { trafficStatus, etaMinutesRange, distanceKm };
 }
 
-export const INITIAL_INCIDENTS: Incident[] = [
-  {
-    id: 'INC-2026-041',
-    buildingId: 'bld-academic-1',
-    buildingName: 'อาคารเรียนรวม 1',
-    severity: 'MODERATE',
-    description: 'ตรวจพบกลุ่มควันและกลิ่นไหม้บริเวณห้องปฏิบัติการชั้น 3',
-    reporterName: 'สมชาย ใจดี (รปภ.)',
-    reporterPhone: '081-234-5678',
-    status: 'DISPATCHED',
-    trafficStatus: 'MODERATE',
-    etaMinutesRange: [6, 10],
-    distanceKm: 1.4,
-    createdAt: new Date(Date.now() - 1000 * 60 * 6).toISOString(),
-    updatedAt: new Date(Date.now() - 1000 * 60 * 3).toISOString(),
-  },
-];
+export const INITIAL_INCIDENTS: Incident[] = [];

@@ -69,10 +69,10 @@ const MainShell: React.FC<{
 export function App() {
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('sentinel_theme_v1');
-      return saved === null ? true : saved === 'dark';
+      const saved = localStorage.getItem('sentinel_theme_v2');
+      return saved === 'dark';
     } catch {
-      return true;
+      return false;
     }
   });
 
@@ -84,7 +84,7 @@ export function App() {
       root.classList.remove('dark');
     }
     try {
-      localStorage.setItem('sentinel_theme_v1', isDark ? 'dark' : 'light');
+      localStorage.setItem('sentinel_theme_v2', isDark ? 'dark' : 'light');
     } catch {
       // ignore
     }

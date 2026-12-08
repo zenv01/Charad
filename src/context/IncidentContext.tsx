@@ -53,9 +53,9 @@ const IncidentContext = createContext<IncidentContextValue | undefined>(
 );
 
 const STORAGE_KEYS = {
-  INCIDENTS: 'sentinel_incidents_v1',
-  SELECTED_ID: 'sentinel_selected_incident_v1',
-  ROLE: 'sentinel_role_v1',
+  INCIDENTS: 'sentinel_incidents_v2',
+  SELECTED_ID: 'sentinel_selected_incident_v2',
+  ROLE: 'sentinel_role_v2',
 } as const;
 
 function loadStoredIncidents(): Incident[] {
