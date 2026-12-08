@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BellRing, CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, BellRing, CheckCircle2, X } from 'lucide-react';
 import { IncidentProvider, useIncidents } from './context/IncidentContext';
 import { Navbar } from './components/layout/Navbar';
 import { CitizenView } from './components/roles/CitizenView';
@@ -20,6 +20,8 @@ const ToastContainer: React.FC = () => {
         >
           {t.variant === 'success' ? (
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-light-safe dark:text-dark-safe" />
+          ) : t.variant === 'error' ? (
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-light-error dark:text-dark-error" />
           ) : (
             <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-light-primary dark:text-dark-primary" />
           )}
@@ -65,7 +67,14 @@ const MainShell: React.FC<{
 };
 
 export function App() {
-  const [isDark, setIsDark] = useState(true);
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('sentinel_theme_v1');
+      return saved === null ? true : saved === 'dark';
+    } catch {
+      return true;
+    }
+  });
 
   useEffect(() => {
     const root = document.documentElement;
@@ -73,6 +82,11 @@ export function App() {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem('sentinel_theme_v1', isDark ? 'dark' : 'light');
+    } catch {
+      // ignore
     }
   }, [isDark]);
 

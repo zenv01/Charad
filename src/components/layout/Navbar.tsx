@@ -51,7 +51,7 @@ export const Navbar: React.FC<NavbarProps> = ({ isDark, onToggleTheme }) => {
           <div>
             <div className="flex items-center gap-2">
               <span className="font-display text-lg font-bold tracking-tight text-light-on-surface dark:text-dark-on-surface">
-                Sentinel Command
+                Charad
               </span>
               <span className="inline-flex items-center gap-1 rounded-full border border-light-outline-variant bg-light-surface-container px-2 py-0.5 text-[10px] font-semibold text-light-on-surface-variant dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">
                 {activeIncidents.length > 0 ? (

@@ -1,5 +1,5 @@
-import React from 'react';
-import { CheckCircle2, Headphones, Send, ShieldAlert } from 'lucide-react';
+import React, { useState } from 'react';
+import { BellRing, CheckCircle2, Headphones, Send, ShieldAlert } from 'lucide-react';
 import { useIncidents } from '../../context/IncidentContext';
 import type { FireSeverity, IncidentStatus } from '../../types';
 import { CityMapContainer } from '../map/CityMapContainer';
@@ -42,10 +42,21 @@ const STATUS_DISPLAY: Record<
 export const CallCenterView: React.FC<CallCenterViewProps> = ({ isDark }) => {
   const {
     incidents,
+    sendTestLineAlert,
     updateIncidentStatus,
     updateIncidentSeverity,
     setSelectedIncidentId,
   } = useIncidents();
+  const [isTestingLine, setIsTestingLine] = useState(false);
+
+  const handleTestLine = async () => {
+    setIsTestingLine(true);
+    try {
+      await sendTestLineAlert();
+    } finally {
+      setIsTestingLine(false);
+    }
+  };
 
   const sortedIncidents = [...incidents].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -71,7 +82,16 @@ export const CallCenterView: React.FC<CallCenterViewProps> = ({ isDark }) => {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={handleTestLine}
+            disabled={isTestingLine}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#06C755] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-60"
+          >
+            <BellRing className="h-4 w-4" />
+            {isTestingLine ? 'กำลังส่งทดสอบ LINE...' : 'ทดสอบส่งแจ้งเตือน LINE (Test LINE Alert)'}
+          </button>
           <div className="rounded-lg border border-light-outline-variant bg-light-surface-container px-3.5 py-2 text-xs dark:border-dark-outline-variant dark:bg-dark-surface-container">
             <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
               รอรับเรื่อง:{' '}

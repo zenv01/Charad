@@ -4,6 +4,7 @@ import { CityMapContainer } from '../map/CityMapContainer';
 import { FireSeverityCard } from '../dashboard/FireSeverityCard';
 import { EtaTrafficCard } from '../dashboard/EtaTrafficCard';
 import { IncidentList } from '../dashboard/IncidentList';
+import { SensorTelemetryCard } from '../dashboard/SensorTelemetryCard';
 import { Sidebar } from '../layout/Sidebar';
 import { ReportFireModal } from '../forms/ReportFireModal';
 
@@ -45,10 +46,11 @@ export const CitizenView: React.FC<CitizenViewProps> = ({ isDark }) => {
           <IncidentList />
         </div>
 
-        {/* Right: Severity + ETA + Building Status */}
+        {/* Right: Severity + ETA + Sensor Telemetry + Building Status */}
         <div className="space-y-6 lg:col-span-5 xl:col-span-4">
           <FireSeverityCard />
           <EtaTrafficCard />
+          <SensorTelemetryCard />
           <Sidebar />
         </div>
       </div>

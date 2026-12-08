@@ -70,3 +70,12 @@ export interface ToastMessage {
   description: string;
   variant: 'info' | 'success' | 'warning' | 'error';
 }
+
+export interface SensorReading {
+  buildingId: string;
+  temperature: number; // °C
+  smoke: number;       // ppm
+  flame: boolean;
+  updatedAt: number;
+}
+
