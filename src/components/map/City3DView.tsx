@@ -1,11 +1,15 @@
-import React, { useMemo, useRef } from 'react';
+import React, { Suspense, useMemo, useRef, type ComponentRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Html, OrbitControls } from '@react-three/drei';
+import { Edges, Html, OrbitControls, useTexture } from '@react-three/drei';
+import { RotateCcw } from 'lucide-react';
 import * as THREE from 'three';
 import type { Building, FireSeverity, Incident, RoadSegment } from '../../types';
-import { MOCK_ROADS } from '../../data/mockCityData';
-// Placeholder สำหรับโหลดโมเดล .glb/.gltf ในอนาคต
-import { loadExternalModel } from '../../services/modelLoaderService';
+import {
+  FIRE_STATION_ID,
+  MAP_3D_DEPTH,
+  MAP_3D_WIDTH,
+  MOCK_ROADS,
+} from '../../data/mockCityData';
 
 interface City3DViewProps {
   buildings: Building[];
@@ -15,21 +19,77 @@ interface City3DViewProps {
   isDark: boolean;
 }
 
+const INITIAL_CAMERA_POS: [number, number, number] = [0, 18, 18];
+const INITIAL_CAMERA_TARGET: [number, number, number] = [0, 0, 0];
+
 /**
- * อนุภาคไฟและควันจำลองเหนืออาคารที่เกิดเหตุ
+ * พื้นแผนที่ขนาด 30 x 20 หน่วย พร้อม Texture จาก public/images/city-map.jpg
+ */
+const TexturedGroundPlane: React.FC = () => {
+  const texture = useTexture('/images/city-map.jpg', (loaded) => {
+    loaded.colorSpace = THREE.SRGBColorSpace;
+  });
+
+  return (
+    <mesh
+      rotation={[-Math.PI / 2, 0, 0]}
+      position={[0, 0, 0]}
+      receiveShadow
+    >
+      <planeGeometry args={[MAP_3D_WIDTH, MAP_3D_DEPTH]} />
+      <meshStandardMaterial map={texture} roughness={0.92} metalness={0.02} />
+    </mesh>
+  );
+};
+
+/**
+ * วงแหวนเตือนภัย (Pulse Ring) รอบฐานตึกเมื่อเกิดไฟไหม้
+ */
+const FirePulseRing: React.FC<{ radius: number }> = ({ radius }) => {
+  const ringRef = useRef<THREE.Mesh>(null);
+
+  useFrame(({ clock }) => {
+    if (!ringRef.current) return;
+    const cycle = (clock.getElapsedTime() * 0.9) % 1;
+    const scale = 1 + cycle * 0.65;
+    ringRef.current.scale.set(scale, scale, 1);
+    const mat = ringRef.current.material as THREE.MeshBasicMaterial;
+    mat.opacity = (1 - cycle) * 0.85;
+  });
+
+  return (
+    <mesh
+      ref={ringRef}
+      position={[0, 0.04, 0]}
+      rotation={[-Math.PI / 2, 0, 0]}
+    >
+      <ringGeometry args={[radius * 0.82, radius, 40]} />
+      <meshBasicMaterial
+        color="#EF4444"
+        transparent
+        opacity={0.85}
+        side={THREE.DoubleSide}
+      />
+    </mesh>
+  );
+};
+
+/**
+ * อนุภาคไฟและควันจำลองเหนือหลังคาอาคารที่เกิดเหตุ
  */
 const FireSmokeParticles: React.FC<{
   position: [number, number, number];
   severity: FireSeverity;
 }> = ({ position, severity }) => {
   const groupRef = useRef<THREE.Group>(null);
-  const particleCount = severity === 'CRITICAL' ? 10 : severity === 'MODERATE' ? 6 : 4;
+  const particleCount =
+    severity === 'CRITICAL' ? 10 : severity === 'MODERATE' ? 6 : 4;
 
   const seeds = useMemo(
     () =>
       Array.from({ length: particleCount }, (_, i) => ({
-        offsetX: Math.sin(i * 1.7) * 0.65,
-        offsetZ: Math.cos(i * 2.1) * 0.65,
+        offsetX: Math.sin(i * 1.7) * 0.55,
+        offsetZ: Math.cos(i * 2.1) * 0.55,
         speed: 1.4 + (i % 3) * 0.45,
         phase: i * 0.7,
         isFlame: i % 2 === 0,
@@ -43,11 +103,11 @@ const FireSmokeParticles: React.FC<{
     groupRef.current.children.forEach((child, idx) => {
       const s = seeds[idx];
       if (!s) return;
-      const cycle = ((t * s.speed + s.phase) % 2.4) / 2.4; // 0..1
-      child.position.y = cycle * (severity === 'CRITICAL' ? 3.2 : 2.2);
-      child.position.x = s.offsetX * (1 + cycle * 0.5);
-      child.position.z = s.offsetZ * (1 + cycle * 0.5);
-      const scale = s.isFlame ? (1 - cycle) * 0.55 + 0.15 : 0.25 + cycle * 0.65;
+      const cycle = ((t * s.speed + s.phase) % 2.4) / 2.4;
+      child.position.y = cycle * (severity === 'CRITICAL' ? 3.0 : 2.1);
+      child.position.x = s.offsetX * (1 + cycle * 0.45);
+      child.position.z = s.offsetZ * (1 + cycle * 0.45);
+      const scale = s.isFlame ? (1 - cycle) * 0.5 + 0.15 : 0.22 + cycle * 0.6;
       child.scale.setScalar(scale);
     });
   });
@@ -56,9 +116,15 @@ const FireSmokeParticles: React.FC<{
     <group ref={groupRef} position={position}>
       {seeds.map((s, idx) => (
         <mesh key={idx}>
-          <sphereGeometry args={[0.45, 10, 10]} />
+          <sphereGeometry args={[0.42, 10, 10]} />
           <meshStandardMaterial
-            color={s.isFlame ? (severity === 'CRITICAL' ? '#FF2A1F' : '#F97316') : '#64748B'}
+            color={
+              s.isFlame
+                ? severity === 'CRITICAL'
+                  ? '#FF2A1F'
+                  : '#F97316'
+                : '#64748B'
+            }
             emissive={s.isFlame ? '#EA580C' : '#000000'}
             emissiveIntensity={s.isFlame ? 1.6 : 0}
             transparent
@@ -71,7 +137,7 @@ const FireSmokeParticles: React.FC<{
 };
 
 /**
- * โมเดลอาคาร 3D (BoxGeometry) พร้อมรองรับการเปลี่ยนเป็น .glb ในอนาคตผ่าน loadExternalModel()
+ * กล่องอาคาร 3D แบบเรียบง่าย (Minimal Box + Edges)
  */
 const BuildingMesh: React.FC<{
   building: Building;
@@ -84,23 +150,18 @@ const BuildingMesh: React.FC<{
   const [w, h, d] = building.size3D;
   const [px, py, pz] = building.position3D;
   const isBurning = Boolean(incident && incident.status !== 'RESOLVED');
-
-  // ตัวอย่างการเรียก Placeholder หากต้องการโหลด .glb ในอนาคต:
-  // void loadExternalModel({ buildingId: building.id, modelUrl: `/models/${building.id}.glb` });
-  void loadExternalModel;
+  const isFireStation = building.type === 'FIRE_STATION';
 
   useFrame(({ clock }) => {
     if (!meshRef.current) return;
     const mat = meshRef.current.material as THREE.MeshStandardMaterial;
     if (isBurning) {
-      const pulse = (Math.sin(clock.getElapsedTime() * 6) + 1) / 2;
-      mat.emissive.set(
-        incident?.severity === 'CRITICAL' ? '#DC2626' : '#EA580C'
-      );
-      mat.emissiveIntensity = 0.25 + pulse * 0.75;
-    } else if (building.type === 'FIRE_STATION') {
+      const pulse = (Math.sin(clock.getElapsedTime() * 5.5) + 1) / 2;
+      mat.emissive.set('#DC2626');
+      mat.emissiveIntensity = 0.45 + pulse * 0.85;
+    } else if (isFireStation) {
       mat.emissive.set('#1D4ED8');
-      mat.emissiveIntensity = 0.25;
+      mat.emissiveIntensity = 0.22;
     } else {
       mat.emissive.set('#000000');
       mat.emissiveIntensity = 0;
@@ -108,12 +169,24 @@ const BuildingMesh: React.FC<{
   });
 
   const baseColor = isBurning
-    ? '#B91C1C'
-    : building.type === 'FIRE_STATION'
-    ? '#2563EB'
+    ? '#EF4444'
+    : isFireStation
+    ? '#1E40AF'
     : isDark
-    ? '#334155'
+    ? '#CBD5E1'
+    : '#E2E8F0';
+
+  const edgeColor = isBurning
+    ? '#FCA5A5'
+    : isSelected
+    ? '#F97316'
+    : isFireStation
+    ? '#EF4444'
+    : isDark
+    ? '#475569'
     : '#64748B';
+
+  const shortLabel = building.name.replace(/\s*\(.*?\)\s*/g, '').trim();
 
   return (
     <group position={[px, py, pz]}>
@@ -129,49 +202,59 @@ const BuildingMesh: React.FC<{
         <boxGeometry args={[w, h, d]} />
         <meshStandardMaterial
           color={baseColor}
-          roughness={0.45}
-          metalness={0.2}
+          roughness={0.8}
+          metalness={0.06}
         />
+        <Edges color={edgeColor} threshold={15} />
       </mesh>
 
+      {/* วงแหวนเตือนภัย (Pulse Ring) รอบฐานตึกเมื่อเกิดไฟไหม้ */}
+      {isBurning && (
+        <group position={[0, -py, 0]}>
+          <FirePulseRing radius={Math.max(w, d) * 0.85} />
+        </group>
+      )}
+
       {/* กรอบไฮไลต์เมื่อถูกเลือก */}
-      {isSelected && (
+      {isSelected && !isBurning && (
         <mesh position={[0, -py + 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[Math.max(w, d) * 0.65, Math.max(w, d) * 0.76, 32]} />
-          <meshBasicMaterial color="#FFB599" />
+          <ringGeometry
+            args={[Math.max(w, d) * 0.65, Math.max(w, d) * 0.78, 32]}
+          />
+          <meshBasicMaterial color="#F97316" side={THREE.DoubleSide} />
         </mesh>
       )}
 
       {/* เอฟเฟกต์ไฟและควันเหนือตึก */}
       {isBurning && incident && (
         <FireSmokeParticles
-          position={[0, h / 2 + 0.3, 0]}
+          position={[0, h / 2 + 0.25, 0]}
           severity={incident.severity}
         />
       )}
 
-      {/* ป้ายชื่อลอยเหนือตึก */}
+      {/* ป้ายชื่อตึก 3D ลอยเหนือหลังคา */}
       <Html
-        position={[0, h / 2 + (isBurning ? 2.8 : 1.1), 0]}
+        position={[0, h / 2 + (isBurning ? 2.4 : 0.9), 0]}
         center
-        distanceFactor={18}
+        distanceFactor={20}
         zIndexRange={[10, 0]}
       >
         <div
           onClick={() => onSelect?.(building.id)}
-          className={`cursor-pointer select-none whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-semibold shadow-md transition-transform hover:scale-105 ${
+          className={`cursor-pointer select-none whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold shadow-md transition-transform hover:scale-105 ${
             isBurning
-              ? 'border-red-400 bg-red-950/90 text-red-100 animate-pulse'
-              : building.type === 'FIRE_STATION'
+              ? 'animate-pulse border-red-400 bg-red-950/90 text-red-100'
+              : isFireStation
               ? 'border-blue-400 bg-blue-950/90 text-blue-100'
-              : 'border-slate-500/60 bg-slate-900/85 text-slate-100'
+              : 'border-slate-500/70 bg-slate-900/85 text-slate-100'
           }`}
         >
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <span>
-              {isBurning ? '🔥' : building.type === 'FIRE_STATION' ? '🚒' : '🏢'}
+              {isBurning ? '🔥' : isFireStation ? '🚒' : '🏢'}
             </span>
-            <span>{building.name}</span>
+            <span>{shortLabel}</span>
           </div>
         </div>
       </Html>
@@ -180,47 +263,44 @@ const BuildingMesh: React.FC<{
 };
 
 /**
- * ถนนเชื่อมระหว่างอาคาร
+ * ไฮไลต์เส้นทางรถดับเพลิงไปยังอาคารที่เกิดเหตุ
  */
-const RoadNetwork: React.FC<{
+const ActiveRoute3D: React.FC<{
   roads: RoadSegment[];
-  activeRouteBuildingId?: string;
-  isDark: boolean;
-}> = ({ roads, activeRouteBuildingId, isDark }) => {
+  targetBuildingId?: string;
+}> = ({ roads, targetBuildingId }) => {
   const segments = useMemo(() => {
+    if (!targetBuildingId) return [];
+    const road = roads.find(
+      (r) =>
+        r.fromBuildingId === FIRE_STATION_ID &&
+        r.toBuildingId === targetBuildingId
+    );
+    if (!road) return [];
+
     const list: {
       key: string;
       mid: [number, number, number];
       length: number;
       angle: number;
-      isHighlighted: boolean;
     }[] = [];
 
-    roads.forEach((road) => {
-      const isHighlighted =
-        Boolean(activeRouteBuildingId) &&
-        road.fromBuildingId === 'bld-fire-station' &&
-        road.toBuildingId === activeRouteBuildingId;
-
-      for (let i = 0; i < road.points3D.length - 1; i++) {
-        const [x1, y1, z1] = road.points3D[i];
-        const [x2, , z2] = road.points3D[i + 1];
-        const dx = x2 - x1;
-        const dz = z2 - z1;
-        const length = Math.hypot(dx, dz);
-        const angle = Math.atan2(dx, dz);
-        list.push({
-          key: `${road.id}-${i}`,
-          mid: [(x1 + x2) / 2, y1, (z1 + z2) / 2],
-          length,
-          angle,
-          isHighlighted,
-        });
-      }
-    });
-
+    for (let i = 0; i < road.points3D.length - 1; i++) {
+      const [x1, y1, z1] = road.points3D[i];
+      const [x2, , z2] = road.points3D[i + 1];
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      list.push({
+        key: `${road.id}-${i}`,
+        mid: [(x1 + x2) / 2, y1, (z1 + z2) / 2],
+        length: Math.hypot(dx, dz),
+        angle: Math.atan2(dx, dz),
+      });
+    }
     return list;
-  }, [roads, activeRouteBuildingId]);
+  }, [roads, targetBuildingId]);
+
+  if (segments.length === 0) return null;
 
   return (
     <group>
@@ -229,19 +309,12 @@ const RoadNetwork: React.FC<{
           key={seg.key}
           position={seg.mid}
           rotation={[0, seg.angle, 0]}
-          receiveShadow
         >
-          <boxGeometry args={[seg.isHighlighted ? 1.15 : 1.0, 0.08, seg.length + 0.8]} />
+          <boxGeometry args={[0.45, 0.08, seg.length + 0.35]} />
           <meshStandardMaterial
-            color={
-              seg.isHighlighted
-                ? '#F66018'
-                : isDark
-                ? '#1E293B'
-                : '#94A3B8'
-            }
-            emissive={seg.isHighlighted ? '#F66018' : '#000000'}
-            emissiveIntensity={seg.isHighlighted ? 0.5 : 0}
+            color="#F66018"
+            emissive="#F66018"
+            emissiveIntensity={0.65}
           />
         </mesh>
       ))}
@@ -258,7 +331,7 @@ const AnimatedFireTruck: React.FC<{
   const truckRef = useRef<THREE.Group>(null);
   const road = MOCK_ROADS.find(
     (r) =>
-      r.fromBuildingId === 'bld-fire-station' &&
+      r.fromBuildingId === FIRE_STATION_ID &&
       r.toBuildingId === targetBuildingId
   );
 
@@ -266,7 +339,7 @@ const AnimatedFireTruck: React.FC<{
     if (!truckRef.current || !road || road.points3D.length < 2) return;
     const pts = road.points3D;
     const totalSegments = pts.length - 1;
-    const progress = (clock.getElapsedTime() * 0.28) % 1;
+    const progress = (clock.getElapsedTime() * 0.25) % 1;
     const scaled = progress * totalSegments;
     const idx = Math.min(Math.floor(scaled), totalSegments - 1);
     const localT = scaled - idx;
@@ -275,7 +348,7 @@ const AnimatedFireTruck: React.FC<{
     const [x2, , z2] = pts[idx + 1];
     truckRef.current.position.set(
       x1 + (x2 - x1) * localT,
-      0.45,
+      0.38,
       z1 + (z2 - z1) * localT
     );
     truckRef.current.rotation.y = Math.atan2(x2 - x1, z2 - z1);
@@ -286,12 +359,20 @@ const AnimatedFireTruck: React.FC<{
   return (
     <group ref={truckRef}>
       <mesh castShadow>
-        <boxGeometry args={[0.7, 0.55, 1.3]} />
-        <meshStandardMaterial color="#EF4444" emissive="#DC2626" emissiveIntensity={0.4} />
+        <boxGeometry args={[0.65, 0.5, 1.2]} />
+        <meshStandardMaterial
+          color="#EF4444"
+          emissive="#DC2626"
+          emissiveIntensity={0.4}
+        />
       </mesh>
-      <mesh position={[0, 0.35, 0.25]}>
-        <boxGeometry args={[0.35, 0.15, 0.25]} />
-        <meshStandardMaterial color="#60A5FA" emissive="#3B82F6" emissiveIntensity={1.5} />
+      <mesh position={[0, 0.32, 0.22]}>
+        <boxGeometry args={[0.32, 0.14, 0.24]} />
+        <meshStandardMaterial
+          color="#60A5FA"
+          emissive="#3B82F6"
+          emissiveIntensity={1.5}
+        />
       </mesh>
     </group>
   );
@@ -304,52 +385,62 @@ export const City3DView: React.FC<City3DViewProps> = ({
   onSelectBuilding,
   isDark,
 }) => {
-  const bgColor = isDark ? '#000F21' : '#EFF4FF';
-  const groundColor = isDark ? '#07182C' : '#DCE9FF';
+  const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
+  const bgColor = isDark ? '#000F21' : '#DCE9FF';
 
   const enRouteIncident = activeIncidents.find((i) => i.status === 'EN_ROUTE');
+  const activeRouteBuildingId =
+    selectedIncident && selectedIncident.status !== 'RESOLVED'
+      ? selectedIncident.buildingId
+      : activeIncidents.find((i) => i.status !== 'RESOLVED')?.buildingId;
+
+  const handleResetCamera = () => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    controls.object.position.set(...INITIAL_CAMERA_POS);
+    controls.target.set(...INITIAL_CAMERA_TARGET);
+    controls.update();
+  };
 
   return (
     <div className="relative h-full w-full min-h-[380px]">
       <Canvas
         shadows
-        camera={{ position: [14, 13, 15], fov: 45 }}
+        camera={{ position: INITIAL_CAMERA_POS, fov: 45 }}
         dpr={[1, 2]}
       >
         <color attach="background" args={[bgColor]} />
-        <ambientLight intensity={isDark ? 0.55 : 0.85} />
+        <ambientLight intensity={isDark ? 0.65 : 0.9} />
         <directionalLight
-          position={[12, 18, 10]}
-          intensity={isDark ? 1.1 : 1.3}
+          position={[12, 20, 12]}
+          intensity={isDark ? 1.05 : 1.25}
           castShadow
         />
-        <pointLight position={[-10, 8, -10]} intensity={0.4} color="#60A5FA" />
+        <pointLight position={[-12, 10, -10]} intensity={0.35} color="#93C5FD" />
 
-        {/* พื้นเมืองจำลอง */}
-        <mesh
-          rotation={[-Math.PI / 2, 0, 0]}
-          position={[0, 0, 0]}
-          receiveShadow
+        {/* พื้นแผนที่ 30 x 20 แปะภาพ city-map.jpg */}
+        <Suspense
+          fallback={
+            <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+              <planeGeometry args={[MAP_3D_WIDTH, MAP_3D_DEPTH]} />
+              <meshStandardMaterial color={isDark ? '#07182C' : '#CBD5E1'} />
+            </mesh>
+          }
         >
-          <planeGeometry args={[32, 26]} />
-          <meshStandardMaterial color={groundColor} roughness={0.9} />
-        </mesh>
+          <TexturedGroundPlane />
+        </Suspense>
 
-        <gridHelper
-          args={[32, 32, isDark ? '#1E3A5F' : '#94A3B8', isDark ? '#0F2540' : '#CBD5E1']}
-          position={[0, 0.01, 0]}
-        />
-
-        {/* ถนนเชื่อมอาคาร */}
-        <RoadNetwork
+        {/* เส้นทางรถดับเพลิง */}
+        <ActiveRoute3D
           roads={MOCK_ROADS}
-          activeRouteBuildingId={selectedIncident?.buildingId}
-          isDark={isDark}
+          targetBuildingId={activeRouteBuildingId}
         />
 
-        {/* อาคารทั้ง 4 หลัง */}
+        {/* อาคาร 3 มิติทั้ง 7 หลัง */}
         {buildings.map((bld) => {
-          const incident = activeIncidents.find((inc) => inc.buildingId === bld.id);
+          const incident = activeIncidents.find(
+            (inc) => inc.buildingId === bld.id
+          );
           return (
             <BuildingMesh
               key={bld.id}
@@ -368,16 +459,27 @@ export const City3DView: React.FC<City3DViewProps> = ({
         )}
 
         <OrbitControls
+          ref={controlsRef}
           enableDamping
           dampingFactor={0.08}
           maxPolarAngle={Math.PI / 2.15}
-          minDistance={8}
-          maxDistance={32}
+          minDistance={10}
+          maxDistance={38}
         />
       </Canvas>
 
+      {/* ปุ่มรีเซ็ตมุมกล้อง (มุมมองเริ่มต้นเฉียง 45 องศา) */}
+      <button
+        type="button"
+        onClick={handleResetCamera}
+        className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low/90 px-3 py-1.5 text-xs font-semibold text-light-on-surface shadow-sm backdrop-blur transition-colors hover:bg-light-surface-container-high dark:border-dark-outline-variant dark:bg-dark-surface-container-low/90 dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
+      >
+        <RotateCcw className="h-3.5 w-3.5" />
+        รีเซ็ตมุมกล้อง
+      </button>
+
       {/* คำแนะนำการควบคุมกล้อง 3D */}
-      <div className="pointer-events-none absolute bottom-3 left-3 rounded-md border border-light-outline-variant/60 bg-light-surface-container-low/85 px-2.5 py-1 text-[11px] font-medium text-light-on-surface-variant backdrop-blur dark:border-dark-outline-variant/60 dark:bg-dark-surface-container-low/85 dark:text-dark-on-surface-variant">
+      <div className="pointer-events-none absolute bottom-3 left-3 rounded-md border border-light-outline-variant/60 bg-light-surface-container-low/90 px-2.5 py-1 text-[11px] font-medium text-light-on-surface-variant backdrop-blur dark:border-dark-outline-variant/60 dark:bg-dark-surface-container-low/90 dark:text-dark-on-surface-variant">
         ลากเมาส์เพื่อหมุนมุมกล้อง • Scroll เพื่อซูมเข้า-ออก • คลิกที่อาคารเพื่อดูรายละเอียด
       </div>
     </div>
